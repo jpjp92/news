@@ -17,9 +17,11 @@ import { SettingsProvider } from './context/SettingsContext';
 
 function AppContent() {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
-  );
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  useEffect(() => {
+    setSidebarOpen(window.innerWidth >= 768);
+  }, []);
   const mainRef = useRef<HTMLElement>(null);
   const { theme } = useTheme();
 

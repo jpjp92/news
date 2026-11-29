@@ -51,15 +51,29 @@ export function NewsProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sentimentFilter, setSentimentFilter] = useState('all');
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
-    const saved = localStorage.getItem('recentSearches');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [recentSearchesLoaded, setRecentSearchesLoaded] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('recentSearches', JSON.stringify(recentSearches));
-  }, [recentSearches]);
+    try {
+      const saved = JSON.parse(localStorage.getItem('recentSearches') || '[]');
+      if (Array.isArray(saved)) {
+        setRecentSearches(saved.filter((term): term is string => typeof term === 'string').slice(0, 5));
+      }
+    } catch {
+      // 잘못 저장된 검색 기록은 비워서 시작한다.
+    }
+    setRecentSearchesLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!recentSearchesLoaded) return;
+    try {
+      localStorage.setItem('recentSearches', JSON.stringify(recentSearches));
+    } catch {
+      // 기록을 저장할 수 없어도 검색은 계속 사용할 수 있다.
+    }
+  }, [recentSearches, recentSearchesLoaded]);
 
   const addRecentSearch = (term: string) => {
     if (!term.trim()) return;

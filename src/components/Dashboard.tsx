@@ -77,7 +77,7 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
           <p className="text-[10px] md:text-xs font-extrabold uppercase tracking-[0.18em] text-[#c83a32] dark:text-[#d7a36f] mb-2">Daily Intelligence</p>
           <h1 className="text-xl md:text-4xl font-extrabold text-[#202326] dark:text-white tracking-[-0.02em] leading-tight truncate">일일 뉴스 분석 리포트</h1>
           <p className="text-xs md:text-sm text-[#514c44] dark:text-white/70 flex items-center gap-1 flex-wrap mt-2">
-            네이버 뉴스 AI 기반 인사이트
+            네이버 뉴스로 살펴보는 오늘의 흐름
             {collectedAt && <span className="text-[10px] md:text-xs text-gray-400 dark:text-white/30 shrink-0">{new Date(collectedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })} 수집</span>}
           </p>
         </div>
@@ -334,7 +334,7 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
                         {item.title}
                       </h4>
                     </div>
-                    <p className="text-xs md:text-sm text-gray-600 dark:text-slate-300 ml-1">{item.summary}</p>
+                    <p className="text-xs md:text-sm text-gray-600 dark:text-slate-300 ml-1 truncate" title={item.summary}>{item.summary}</p>
                   </div>
                 ))
               )}
