@@ -16,7 +16,7 @@ interface DashboardProps {
 }
 
 export function Dashboard({ setActiveTab }: DashboardProps) {
-  const { data, modelUsed, collectedAt, loading, error, fetchData, searchQuery } = useNews();
+  const { data, collectedAt, loading, error, fetchData, searchQuery } = useNews();
   const [showAllSummaries, setShowAllSummaries] = useState(false);
   const [showFullTrend, setShowFullTrend] = useState(false);
   const [periodStats, setPeriodStats] = useState<{ week: PeriodStats; month: PeriodStats } | null>(null);
@@ -78,7 +78,6 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
           <h1 className="text-xl md:text-4xl font-extrabold text-[#202326] dark:text-white tracking-[-0.02em] leading-tight truncate">일일 뉴스 분석 리포트</h1>
           <p className="text-xs md:text-sm text-[#514c44] dark:text-white/70 flex items-center gap-1 flex-wrap mt-2">
             네이버 뉴스 AI 기반 인사이트
-            {modelUsed && <span className="px-1.5 py-0.5 bg-white/45 dark:bg-white/[0.08] text-[#6f6a60] dark:text-[#d8d2c8] rounded-md text-[10px] md:text-xs font-medium border border-white/60 dark:border-white/10 shrink-0">{modelUsed}</span>}
             {collectedAt && <span className="text-[10px] md:text-xs text-gray-400 dark:text-white/30 shrink-0">{new Date(collectedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })} 수집</span>}
           </p>
         </div>

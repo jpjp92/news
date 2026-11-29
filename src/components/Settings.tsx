@@ -121,12 +121,12 @@ export function Settings() {
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-medium text-gray-800 dark:text-white">현재 사용 모델</p>
-            <p className="text-xs text-gray-500 dark:text-white/40 mt-0.5">서버에서 자동 로테이션 (Gemini Flash ↔ Flash-Lite)</p>
+            <p className="text-xs text-gray-500 dark:text-white/40 mt-0.5">기본 모델: Gemini 3.5 Flash-Lite</p>
           </div>
           <div className="flex items-center gap-2 bg-white/40 dark:bg-white/5 border border-white/50 dark:border-white/10 rounded-full px-3 py-1.5">
             <Cpu size={13} className="text-[#c83a32] dark:text-[#d7a36f]" />
             <span className="text-xs font-medium text-gray-700 dark:text-white/70">
-              {modelUsed || 'gemini-2.5-flash'}
+              {modelUsed || 'gemini-3.5-flash-lite'}
             </span>
           </div>
         </div>
@@ -137,7 +137,9 @@ export function Settings() {
             <p className="text-sm font-medium text-gray-800 dark:text-white">Temperature</p>
             <span className="text-sm font-bold text-[#c83a32] dark:text-[#d7a36f]">{settings.temperature.toFixed(1)}</span>
           </div>
-          <p className="text-xs text-gray-500 dark:text-white/40 mb-3">낮을수록 일관된 JSON 출력 (파싱 안정성 ↑), 높을수록 다양한 표현</p>
+          <p className="text-xs text-gray-500 dark:text-white/40 mb-3">
+            지원하는 모델에만 적용됩니다. Gemini 3.5 Flash-Lite에서는 이 값을 사용하지 않습니다.
+          </p>
           <input
             type="range"
             min={0}

@@ -2,6 +2,70 @@
 
 > 최근순 정렬
 
+## 2026-11-29
+
+### 메인 화면의 모델명 표시 제거
+
+변경 내용:
+
+- `src/components/Dashboard.tsx`의 상단 모델명 배지와 사용하지 않는 `modelUsed` 참조 제거
+- 메인 화면에는 기존 AI 기반 인사이트 안내, 뉴스 출처, 수집 시각과 새로고침 액션을 유지
+- 모델명은 설정 화면에서 확인할 수 있도록 유지
+
+검증:
+
+- Dashboard 코드에 모델명 또는 `modelUsed` 표시가 남아 있지 않은지 확인
+- `git diff --check` 통과
+- 브라우저 화면 확인 및 전체 빌드는 미수행. 앞선 검증에서 확인된 Next.js 의존성 설치 미완료 상태의 제약이 남아 있음
+
+### 설정 화면 Temperature 조작 제한 수정
+
+- 마지막 분석 모델과 다음 요청 모델이 다를 수 있으므로, 과거 결과의 모델명을 기준으로 Temperature 슬라이더를 비활성화하던 처리 제거
+- 모델 순환 사용 시에도 설정값을 조절할 수 있도록 유지하고, Gemini 3.5 Flash-Lite에서는 적용되지 않는다는 안내 표시
+- 검증: `git diff --check` 통과. 타입 검사는 로컬 `tsc` 실행 파일 누락으로 실행하지 못함
+
+### Gemini 3.5 Flash-Lite 사전 전환
+
+배경:
+
+- Gemini 2.5 Flash의 2026-12-01 자동 라우팅 변경에 앞서 기본 모델을 명시적으로 전환
+- [모델 지원 종료 안내](https://ai.google.dev/gemini-api/docs/deprecations#gemini-2.5-flash-models)와 [마이그레이션 안내](https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.6#migrate-to-gemini-3-5-flash-lite)를 확인
+- Gemini 2.5 Flash-Lite는 같은 종료 대상이 아니지만, 이번 기본 모델 목록에서는 함께 제외
+
+변경 파일 및 내용:
+
+| 파일 | 변경 내용 |
+| --- | --- |
+| `src/lib/server/newsService.ts` | `GEMINI_MODELS` 미설정 시 기본값을 `gemini-2.5-flash,gemini-2.5-flash-lite`에서 `gemini-3.5-flash-lite`로 변경. 새 모델 요청에서는 `temperature` 제외 |
+| `src/components/Settings.tsx` | 기본 모델 표시와 설명 갱신. Temperature 슬라이더는 유지하고 지원 모델에만 적용된다는 안내 표시 |
+| `.env.example` | `GEMINI_MODELS="gemini-3.5-flash-lite"` 예시 추가 |
+| `README.md` | 기본 모델, 환경변수 우선순위, Temperature 적용 범위 및 공식 마이그레이션 링크 갱신 |
+| `docs/TODO.md` | 운영 환경변수 예시의 모델명 갱신 |
+
+동작:
+
+- 환경변수로 모델 목록을 지정하는 기능은 유지
+- 여러 모델을 지정한 경우 순환 사용과 재시도 가능한 오류의 다음 모델 폴백은 유지. 기본값은 단일 모델이므로 기본 설정에서는 다른 모델로 폴백하지 않음
+- 기존 JSON 응답 설정과 `maxOutputTokens: 12000` 유지
+- Temperature 제외 처리는 모델명이 `gemini-3.5-flash-lite`로 시작하는 경우에 적용. 다른 모델 요청의 기존 처리 유지
+- 저장된 과거 세션의 모델명은 변경하지 않으므로, 새 분석 실행 전에는 설정 화면에 과거 모델명이 표시될 수 있음
+
+검증:
+
+- 실제 요청 함수와 모델 설정을 추출한 모의 실행 통과: 환경변수 미설정 시 새 모델 선택, 명시적 모델 지정, JSON 출력 설정, 출력 토큰 한도, 새 모델의 Temperature 제외 및 기존 모델의 Temperature 전달 확인
+- `git diff --check` 통과
+- 전체 타입 검사 미통과: 의존성 설치 미완료로 `next/server` 및 Next.js 타입을 찾지 못함
+- 프로덕션 빌드 미완료: Next.js의 `../server/require-hook` 모듈 누락으로 빌드 시작 전 실패
+- 실제 Gemini API 호출, 뉴스 감성 분류 품질 및 비용은 미검증
+
+배포 시 남은 작업:
+
+1. 운영 환경에 기존 `GEMINI_MODELS`가 설정되어 있다면 `gemini-3.5-flash-lite`로 변경. 코드 기본값보다 환경변수가 우선함
+2. 의존성 설치를 완료하고 `npm run lint`, `npm run build` 재실행
+3. 재배포 후 새 뉴스 분석을 실행하여 응답 모델명, JSON 파싱, 기사 요약·감성 결과 및 사용량 확인
+
+운영 환경변수 변경과 배포는 이번 작업에서 수행하지 않음. 전체 코드 검토에서 발견한 DB 정합성·URL 연결·감성 점수 등의 문제는 별도 수정 대상이며 이번 변경에 포함하지 않음.
+
 ## 2026-07-11
 
 ### 모바일 날씨 및 대시보드 트렌드 UI 개선

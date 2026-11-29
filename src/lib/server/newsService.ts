@@ -68,7 +68,7 @@ if (!supabase) {
   logger.warn('[Supabase] SUPABASE_URL or SUPABASE_KEY missing - DB saving disabled.');
 }
 
-const GEMINI_MODELS = (process.env.GEMINI_MODELS || 'gemini-2.5-flash,gemini-2.5-flash-lite')
+const GEMINI_MODELS = (process.env.GEMINI_MODELS || 'gemini-3.5-flash-lite')
   .split(',')
   .map(model => model.trim())
   .filter(Boolean);
@@ -450,7 +450,8 @@ async function callGeminiWithRetry(
           generationConfig: {
             ...(isGemini ? { responseMimeType: 'application/json' } : {}),
             maxOutputTokens: 12000,
-            temperature,
+            // Gemini 3.5 Flash-Lite no longer supports sampling parameters.
+            ...(modelName.startsWith('gemini-3.5-flash-lite') ? {} : { temperature }),
           },
         })
         .generateContent(prompt);
