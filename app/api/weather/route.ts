@@ -576,14 +576,15 @@ function kmaCondition(values: Record<string, string>) {
   return SKY_LABELS[Number(values.SKY || 1)] || '정보 없음';
 }
 
-function kmaIcon(values: Record<string, string>) {
+function kmaIcon(values: Record<string, string>, night = false) {
+  const suffix = night ? 'n' : 'd';
   const pty = Number(values.PTY || 0);
   const sky = Number(values.SKY || 1);
-  if ([1, 4, 5].includes(pty)) return '10d';
-  if ([2, 3, 6, 7].includes(pty)) return '13d';
-  if (sky === 4) return '04d';
-  if (sky === 3) return '03d';
-  return '01d';
+  if ([1, 4, 5].includes(pty)) return `10${suffix}`;
+  if ([2, 3, 6, 7].includes(pty)) return `13${suffix}`;
+  if (sky === 4) return `04${suffix}`;
+  if (sky === 3) return `03${suffix}`;
+  return `01${suffix}`;
 }
 
 function mainFromDescription(description: string) {
@@ -725,7 +726,8 @@ async function buildKmaData(city: string, meta: KmaCityMeta): Promise<WeatherDat
       visibilityKm: null,
       description,
       main: mainFromDescription(description),
-      icon: kmaIcon({ SKY: firstForecast.SKY, PTY: currentValues.PTY || firstForecast.PTY }),
+      // KMA 응답에는 일출·일몰이 없어 관측 시각의 18~06시를 야간으로 표시한다.
+      icon: kmaIcon({ SKY: firstForecast.SKY, PTY: currentValues.PTY || firstForecast.PTY }, Number(observedTime.slice(0, 2)) < 6 || Number(observedTime.slice(0, 2)) >= 18),
       rainMm: rain,
       snowMm: 0,
       observedAt: isoFromKst(observedDate, observedTime),

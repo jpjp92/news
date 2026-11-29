@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AlertCircle,
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudMoon,
   CloudRain,
+  CloudSnow,
   CloudSun,
   Droplets,
   MapPin,
+  Moon,
   RefreshCw,
   Search,
+  Sun,
   Thermometer,
   Wind,
 } from 'lucide-react';
@@ -64,14 +71,25 @@ function formatDay(date: string) {
   return `${d.getMonth() + 1}/${d.getDate()} (${dayNames[d.getDay()]})`;
 }
 
-function formatTime(iso: string) {
-  const d = new Date(iso);
+function formatTime(iso: string, timezone: number) {
+  const d = new Date(new Date(iso).getTime() + timezone * 1000);
   if (Number.isNaN(d.getTime())) return '-';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 
-function iconUrl(icon: string) {
-  return `https://openweathermap.org/img/wn/${icon}@2x.png`;
+function WeatherSymbol({ icon, description, className = '' }: { icon: string; description: string; className?: string }) {
+  const night = icon.endsWith('n');
+  const code = icon.slice(0, 2);
+  const Symbol = code === '01' ? (night ? Moon : Sun)
+    : code === '02' ? (night ? CloudMoon : CloudSun)
+    : code === '09' || code === '10' ? CloudRain
+    : code === '11' ? CloudLightning
+    : code === '13' ? CloudSnow
+    : code === '50' ? CloudFog : Cloud;
+  const color = code === '01' || code === '02'
+    ? 'text-amber-500 dark:text-amber-300'
+    : 'text-sky-600 dark:text-sky-200';
+  return <Symbol role="img" aria-label={description} data-weather-icon={icon} strokeWidth={1.5} className={`${color} ${className}`} />;
 }
 
 function formatMillimeters(value: number) {
@@ -87,48 +105,24 @@ function userWeatherError(error: { message: string; code?: string }) {
 
 function WeatherLoading() {
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-5">
-      <GlassCard className="p-6 min-h-[300px]">
-        <div className="h-full flex flex-col items-center justify-center">
-          <div className="relative mb-5 h-11 w-11">
-            <div className="absolute inset-0 rounded-full border-2 border-[#ded9cf] dark:border-white/10" />
-            <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-[#c83a32] dark:border-t-[#d7a36f] animate-spin" />
-          </div>
-          <p className="text-sm font-semibold text-gray-600 dark:text-white/55">날씨 데이터 불러오는 중</p>
-          <div className="mt-6 grid w-full max-w-sm grid-cols-3 gap-3">
-            {[72, 58, 84].map((height, idx) => (
-              <div key={idx} className="rounded-lg bg-[#ded9cf]/60 dark:bg-white/[0.07] animate-pulse" style={{ height }} />
-            ))}
-          </div>
-        </div>
-      </GlassCard>
-      <GlassCard className="p-6 min-h-[300px]">
-        <div className="space-y-3">
-          {[0, 1, 2, 3].map(idx => (
-            <div key={idx} className="h-14 rounded-lg bg-[#ded9cf]/50 dark:bg-white/[0.06] animate-pulse" />
-          ))}
-        </div>
-      </GlassCard>
-    </div>
+    <GlassCard className="p-6 sm:p-8" role="status" aria-label="날씨 불러오는 중">
+      <div className="animate-pulse space-y-6">
+        <div className="h-5 w-28 rounded bg-black/10 dark:bg-white/10" />
+        <div className="h-24 w-52 rounded-lg bg-black/10 dark:bg-white/10" />
+        <div className="h-4 w-44 rounded bg-black/10 dark:bg-white/10" />
+      </div>
+    </GlassCard>
   );
 }
 
-function StatItem({
-  icon,
-  label,
-  value,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string;
-}) {
+function StatItem({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-[#ded9cf] dark:border-white/10 bg-white/28 dark:bg-white/[0.035] p-4">
-      <div className="mb-3 flex items-center gap-2 text-[#8a8479] dark:text-[#8f8a80]">
-        {icon}
-        <span className="text-[11px] font-bold uppercase tracking-wider">{label}</span>
+    <div className="flex min-w-0 items-center gap-3 py-3 sm:px-5">
+      <span className="shrink-0 text-[#1f6f68] dark:text-sky-200">{icon}</span>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-sm text-gray-500 dark:text-slate-300">{label}</span>
+        <span className="text-lg font-bold tabular-nums text-[#202326] dark:text-[#f2eee7]">{value}</span>
       </div>
-      <p className="text-lg font-bold text-[#202326] dark:text-[#f2eee7]">{value}</p>
     </div>
   );
 }
@@ -171,19 +165,15 @@ export function Weather() {
     return () => controller.abort();
   }, [city, retryKey]);
 
-  const precipitation = useMemo(() => {
-    if (!data) return '0mm';
-    const currentAmount = data.current.rainMm + data.current.snowMm;
-    const expectedAmount = (data.daily[0]?.rainMm || 0) + (data.daily[0]?.snowMm || 0);
-    if (currentAmount > 0) return `${formatMillimeters(currentAmount)} 현재`;
-    if (expectedAmount > 0) return `${formatMillimeters(expectedAmount)} 예상`;
-    return '0mm';
-  }, [data]);
+  const today = data?.daily.find(day => day.date === new Date(new Date(data.updatedAt).getTime() + data.location.timezone * 1000).toISOString().slice(0, 10));
+  const sourceName = data?.source === 'KMA' ? '기상청' : data?.source === 'OpenWeather' ? 'OpenWeather' : data?.source;
 
   const submitCity = (event: FormEvent) => {
     event.preventDefault();
     const nextCity = cityInput.trim();
-    if (nextCity) setCity(nextCity);
+    if (!nextCity) return;
+    if (nextCity === city) setRetryKey(key => key + 1);
+    else setCity(nextCity);
   };
 
   return (
@@ -207,17 +197,20 @@ export function Weather() {
               value={cityInput}
               onChange={event => setCityInput(event.target.value)}
               placeholder="도시 검색"
+              aria-label="날씨를 조회할 도시"
               className="h-10 w-full rounded-lg border border-[#ded9cf] bg-[#fbfaf6]/72 pl-9 pr-3 text-sm text-[#202326] outline-none transition focus:border-[#b7ada0] focus:ring-2 focus:ring-[#c83a32]/15 dark:border-white/10 dark:bg-[#111316]/58 dark:text-[#f2eee7] dark:focus:border-[#ba9a74]/60"
             />
           </div>
           <button
             type="submit"
+            disabled={loading}
             className="h-10 rounded-lg bg-[#232323] px-4 text-sm font-bold text-white transition hover:bg-[#111] dark:bg-[#d7a36f] dark:text-[#111316] dark:hover:bg-[#e2b989]"
           >
             조회
           </button>
           <button
             type="button"
+            disabled={loading}
             onClick={() => setRetryKey(key => key + 1)}
             className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#ded9cf] bg-white/34 text-[#6f6a60] transition hover:bg-[#ebe8df] dark:border-white/10 dark:bg-white/[0.04] dark:text-[#b8b0a5] dark:hover:bg-white/[0.08]"
             title="새로고침"
@@ -244,84 +237,86 @@ export function Weather() {
 
       {!loading && data && (
         <>
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.05fr_0.95fr]">
-            <GlassCard className="overflow-hidden p-4 sm:p-6">
-              <div className="flex items-start justify-between gap-4 sm:gap-6">
-                <div className="min-w-0">
-                  <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-[#6f6a60] dark:text-[#b8b0a5] sm:mb-5">
-                    <MapPin size={16} />
-                    <span className="truncate">{data.location.name}{data.location.country ? `, ${data.location.country}` : ''}</span>
+          <GlassCard className="overflow-hidden p-5 sm:p-7">
+            <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-8">
+              <div>
+                <div className="flex items-center gap-2 text-base font-semibold text-[#6f6a60] dark:text-slate-200">
+                  <MapPin size={19} className="shrink-0" />
+                  <span className="truncate">{data.location.name}{data.location.country && data.location.country !== 'KR' ? `, ${data.location.country}` : ''}</span>
+                </div>
+                <div className="mt-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-6xl font-extrabold tracking-tight tabular-nums text-[#202326] dark:text-[#f2eee7] sm:text-7xl">{data.current.temp}</span>
+                      <span className="text-2xl font-semibold text-gray-500 dark:text-slate-300">°C</span>
+                    </div>
+                    <p className="mt-2 text-lg font-bold text-[#c83a32] dark:text-[#d7a36f]">{data.current.description}</p>
+                    <p className="mt-1 text-sm text-gray-500 dark:text-slate-300">체감 {data.current.feelsLike}°</p>
                   </div>
-                  <div className="flex items-end gap-2 sm:gap-3">
-                    <span className="text-5xl font-black tracking-tight text-[#202326] dark:text-[#f2eee7] sm:text-6xl">{data.current.temp}</span>
-                    <span className="mb-1 text-xl font-bold text-[#8a8479] dark:text-[#8f8a80] sm:mb-2 sm:text-2xl">°C</span>
-                  </div>
-                  <p className="mt-2 text-sm font-bold text-[#c83a32] dark:text-[#d7a36f] sm:mt-3 sm:text-base">{data.current.description}</p>
-                  <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-white/40 sm:text-sm">
-                    체감 {data.current.feelsLike}° · 최저 {data.current.minTemp}° / 최고 {data.current.maxTemp}°
+                  <WeatherSymbol icon={data.current.icon} description={data.current.description} className="mr-2 h-20 w-20 shrink-0 sm:mr-6 sm:h-28 sm:w-28" />
+                </div>
+                <p className="mt-5 text-xs text-gray-500 dark:text-slate-400">
+                  {formatTime(data.updatedAt, data.location.timezone)} 갱신 · {sourceName}
+                </p>
+              </div>
+              <div className="border-t border-[#ded9cf] pt-5 dark:border-white/15 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+                <h3 className="text-base font-bold text-gray-800 dark:text-white sm:text-lg">오늘 예보</h3>
+                <div className="mt-5 flex items-center gap-3">
+                  <Thermometer size={24} className="shrink-0 text-[#c83a32] dark:text-[#d7a36f]" />
+                  <p className="text-sm text-gray-600 dark:text-slate-300 sm:text-base">
+                    최저 <strong className="ml-1 text-lg text-[#1f6f68] dark:text-sky-200">{today ? `${today.minTemp}°` : '—'}</strong>
+                    <span className="mx-3 text-gray-400 dark:text-slate-500">/</span>
+                    최고 <strong className="ml-1 text-lg text-[#c83a32] dark:text-[#efb184]">{today ? `${today.maxTemp}°` : '—'}</strong>
                   </p>
                 </div>
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-[#d6ddd9] bg-[#e8efed]/75 shadow-[0_8px_20px_rgba(55,70,66,0.08)] sm:h-auto sm:w-auto sm:p-4 dark:border-white/10 dark:bg-white/[0.055] dark:shadow-none">
-                  <img src={iconUrl(data.current.icon)} alt={data.current.description} className="h-16 w-16 drop-shadow-[0_2px_3px_rgba(70,76,74,0.28)] sm:h-28 sm:w-28 dark:drop-shadow-none" />
+                <div className="mt-4 flex items-center gap-3">
+                  <Droplets size={24} className="shrink-0 text-[#1f6f68] dark:text-sky-200" />
+                  <p className="text-sm text-gray-600 dark:text-slate-300 sm:text-base">강수확률 <strong className="ml-2 text-xl tabular-nums text-[#202326] dark:text-[#f2eee7]">{today ? `${today.precipitationChance}%` : '—'}</strong></p>
                 </div>
-              </div>
-              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-gray-400 dark:text-white/30 sm:mt-6">
-                <span>업데이트 {formatTime(data.updatedAt)}</span>
-                <span className="h-1 w-1 rounded-full bg-current" />
-                <span>{data.source}</span>
-              </div>
-            </GlassCard>
-
-            <GlassCard className="p-5">
-              <h3 className="mb-4 text-sm font-bold uppercase tracking-wider text-gray-700 dark:text-white/80">날씨 요약</h3>
-              <div className="space-y-3">
-                {data.notes.map((note, idx) => (
-                  <div key={idx} className="flex items-start gap-3 rounded-lg border border-[#ded9cf] bg-white/26 p-3 dark:border-white/10 dark:bg-white/[0.035]">
-                    <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#c83a32] dark:bg-[#d7a36f]" />
-                    <p className="text-sm leading-6 text-gray-600 dark:text-white/60">{note}</p>
-                  </div>
+                {!today && <p className="mt-3 text-xs text-gray-500 dark:text-slate-400">오늘 예보가 제공되지 않았습니다.</p>}
+                {data.notes.filter(note => note !== data.current.description).map((note, idx) => (
+                  <p key={idx} className="mt-3 text-xs leading-5 text-gray-500 dark:text-slate-400">{note}</p>
                 ))}
               </div>
-            </GlassCard>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <StatItem icon={<Droplets size={15} />} label="습도" value={`${data.current.humidity}%`} />
-            <StatItem icon={<Wind size={15} />} label="풍속" value={`${data.current.windSpeed}m/s`} />
-            <StatItem icon={<CloudRain size={15} />} label="강수량" value={precipitation} />
-            <StatItem icon={<CloudRain size={15} />} label="강수확률" value={`${data.daily[0]?.precipitationChance ?? 0}%`} />
-            <StatItem icon={<Thermometer size={15} />} label="구름" value={`${data.current.clouds}%`} />
-            <StatItem icon={<Thermometer size={15} />} label="체감" value={`${data.current.feelsLike}°C`} />
-          </div>
-
-          <GlassCard className="overflow-hidden p-4 sm:p-5">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-gray-700 dark:text-white/80">5일 예보</h3>
-              <span className="hidden text-xs text-gray-400 dark:text-white/30 sm:inline">3시간 예보 기반 일별 요약</span>
-            </div>
-            <div className="scrollbar-hidden -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
-              {data.daily.map(day => (
-                <div key={day.date} className="min-w-[88%] snap-start rounded-lg border border-[#ded9cf] bg-white/28 p-4 sm:min-w-0 dark:border-white/10 dark:bg-white/[0.035]">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-[#202326] dark:text-[#f2eee7]">{formatDay(day.date)}</p>
-                      <p className="mt-1 line-clamp-1 text-xs text-gray-500 dark:text-white/40">{day.description}</p>
-                    </div>
-                    <img src={iconUrl(day.icon)} alt={day.description} className="-mr-2 -mt-3 h-14 w-14" />
-                  </div>
-                  <div className="mt-5 flex items-end gap-2">
-                    <span className="text-xl font-black text-[#202326] dark:text-[#f2eee7]">{day.maxTemp}°</span>
-                    <span className="text-sm font-bold text-gray-400 dark:text-white/35">{day.minTemp}°</span>
-                  </div>
-                  <div className="mt-4 grid grid-cols-2 gap-2 text-[11px] text-gray-500 dark:text-white/40">
-                    <span>강수 {day.precipitationChance}%</span>
-                    <span>강수량 {formatMillimeters(day.rainMm + day.snowMm)}</span>
-                    <span>습도 {day.avgHumidity}%</span>
-                  </div>
-                </div>
-              ))}
             </div>
           </GlassCard>
+
+          <section aria-labelledby="daily-forecast-heading">
+            <div className="mb-4 flex items-baseline justify-between gap-3">
+              <h3 id="daily-forecast-heading" className="text-lg font-bold text-gray-800 dark:text-white">{data.daily.length ? `${data.daily.length}일 예보` : '일별 예보'}</h3>
+              <span className="text-xs text-gray-500 dark:text-slate-400">일별 기온과 강수확률</span>
+            </div>
+            <div className="scrollbar-hidden -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
+              {data.daily.length === 0 && <GlassCard className="p-5 text-sm text-gray-500 dark:text-slate-400 lg:col-span-5">일별 예보가 제공되지 않았습니다.</GlassCard>}
+              {data.daily.map(day => (
+                <GlassCard key={day.date} className="min-w-[78%] snap-start p-4 sm:min-w-0">
+                  <p className="text-sm font-bold text-[#202326] dark:text-[#f2eee7]">{formatDay(day.date)}</p>
+                  <div className="my-5 flex items-center gap-3">
+                    <WeatherSymbol icon={day.icon} description={day.description} className="h-10 w-10 shrink-0" />
+                    <p className="text-sm font-medium text-gray-600 dark:text-slate-200">{day.description}</p>
+                  </div>
+                  <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-slate-400">
+                    <span>최저 <strong className="text-lg tabular-nums text-[#1f6f68] dark:text-sky-200">{day.minTemp}°</strong></span>
+                    <span className="text-gray-300 dark:text-white/20">|</span>
+                    <span>최고 <strong className="text-lg tabular-nums text-[#c83a32] dark:text-[#efb184]">{day.maxTemp}°</strong></span>
+                  </p>
+                  <p className="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-slate-300">
+                    <Droplets size={15} className="shrink-0" />강수확률 <strong className="text-sm tabular-nums text-[#202326] dark:text-[#f2eee7]">{day.precipitationChance}%</strong>
+                  </p>
+                </GlassCard>
+              ))}
+            </div>
+          </section>
+
+          <GlassCard className="px-5 py-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-4">
+            <h3 className="mb-2 text-base font-bold text-gray-800 dark:text-white sm:mb-0 sm:py-3">상세 관측</h3>
+            <div className="grid flex-1 divide-y divide-[#ded9cf] dark:divide-white/15 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <StatItem icon={<Droplets size={23} />} label="습도" value={`${data.current.humidity}%`} />
+              <StatItem icon={<Wind size={23} />} label="풍속" value={`${data.current.windSpeed} m/s`} />
+              <StatItem icon={<CloudRain size={23} />} label="관측 강수량" value={formatMillimeters(data.current.rainMm + data.current.snowMm)} />
+            </div>
+          </GlassCard>
+
         </>
       )}
     </div>
