@@ -1,12 +1,10 @@
 [project]
 name = "colab-training"
 version = "0.1.0"
-description = "뉴스 감성 모델 월간 학습 파이프라인"
+description = "뉴스 감성 모델 Colab 학습 파이프라인"
 requires-python = ">=3.12"
 dependencies = []
-# 의존성은 부모 워크스페이스(~/devs/github/pyproject.toml)에서 상속
-# supabase, torch, transformers, scikit-learn, datasets 등 이미 포함됨
-#
-# 실행:
-#   cd ~/devs/github && uv run news_monitoring/news_dash/colab_training/train_sentiment.py
-#   cd news_dash/colab_training && bash run_training.sh
+
+# 로컬 래퍼/설정 확인은 Python 표준 라이브러리만 사용한다.
+# 학습 의존성은 각 학습 스크립트가 Colab VM 안에서 설치한다.
+# 실행: bash colab_training/run_training.sh klue v2

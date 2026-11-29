@@ -9,3 +9,17 @@ README.md
 task.md
 implementation_plan.md
 walkthrough.md
+
+# 로컬 인증, 환경값, 학습 산출물을 이미지에 포함하지 않는다.
+.env*
+.cache
+.next
+.venv
+.vscode
+.agents
+.codex
+.aws
+logs
+models
+colab_training
+__pycache__

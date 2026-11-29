@@ -47,14 +47,22 @@ def fetch_data() -> list[dict]:
     schema = os.environ.get("SUPABASE_SCHEMA", "newsdash")
 
     client = create_client(url, key, options=ClientOptions(schema=schema))
-    res = (
-        client.table("article_summaries")
-        .select("title, summary, sentiment")
-        .not_.is_("sentiment", "null")
-        .not_.is_("title", "null")
-        .execute()
-    )
-    return res.data or []
+    rows = []
+    while True:
+        page = (
+            client.table("article_summaries")
+            .select("title, summary, sentiment")
+            .not_.is_("sentiment", "null")
+            .not_.is_("title", "null")
+            .order("id")
+            .range(len(rows), len(rows) + 499)
+            .execute()
+        ).data or []
+        if not page:
+            break
+        rows.extend(page)
+    print(f"[Data] Supabase: {len(rows)}건 로드")
+    return rows
 
 
 def prepare(rows: list[dict]) -> tuple[list[str], list[int]]:
@@ -68,6 +76,8 @@ def prepare(rows: list[dict]) -> tuple[list[str], list[int]]:
         labels.append(LABEL_MAP[r["sentiment"]])
 
     dist = Counter(labels)
+    if any(dist[i] < 2 for i in range(3)):
+        raise ValueError("층화 분할을 위해 positive/neutral/negative가 각각 최소 2건 필요합니다.")
     print(f"[Data] {len(valid)}건 | pos={dist[0]} neu={dist[1]} neg={dist[2]}")
     return texts, labels
 

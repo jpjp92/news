@@ -1,6 +1,6 @@
 # 감성 분류 모델 학습 현황
 
-> 마지막 업데이트: 2026-06-25
+> 마지막 업데이트: 2026-11-30
 
 ---
 
@@ -36,7 +36,7 @@ weight_decay: 0.01
 max_length : 128
 fp16       : True (GPU 사용 시)
 early_stop : patience=3 (metric: f1_macro)
-클래스 가중치: 역빈도 (total / (3 × class_count))
+클래스 가중치: 학습 분할만의 역빈도 (train_total / (3 × train_class_count))
 레이블 스무딩: 0.0 (v4ab만 0.05)
 train/val split: 85% / 15% (stratified, random_state=42)
 ```
@@ -45,11 +45,11 @@ train/val split: 85% / 15% (stratified, random_state=42)
 
 | 모드 키 | smoothing | scheduler | cycles |
 |---------|-----------|-----------|--------|
+| `v2`    | 0.0 | cosine | 1 |
 | `v4b`   | 0.0 | cosine_with_restarts | 2 |
 | `v4ab`  | 0.05 | cosine_with_restarts | 2 |
 
-> **버그**: `EXPERIMENT=v2`로 실행하면 dict에 키가 없어 `v4b`로 폴백됨.  
-> v2 설정(클래스 가중치만, 일반 cosine)을 dict에 명시 추가 필요.
+> 기본 실험은 `v2`이며, 존재하지 않는 실험명은 오류로 중단합니다. 과거 `v2`가 `v4b`로 폴백하던 문제는 2026-11-30에 수정했습니다.
 
 ---
 
@@ -67,7 +67,7 @@ train/val split: 85% / 15% (stratified, random_state=42)
 
 > v2 수치(0.871)는 커밋 전 로컬 실행 기록.  
 > 실제 저장된 `202606/klue/eval_report.json` 수치는 F1=0.8627 (neutral=0.7671).  
-> 스크립트 버전 차이로 인한 차이로 추정 — 재현 시 v2 dict 추가 후 확인 필요.
+> 스크립트 버전 차이로 인한 차이로 추정 — 현재 명시된 v2 설정으로 재학습하여 확인 필요.
 >
 > ⚠️ **이 표는 파이프라인이 섞여 있다.** v1~v4b는 튜닝 파이프라인,
 > electra/kf-deberta/finbert는 단순 CE이며 데이터 규모도 다르다.
@@ -205,13 +205,12 @@ models/sentiment/
 
 - 모델 가중치(`*.safetensors`, `*.bin`, tokenizer 바이너리)와 `checkpoints/` 하위 전체는
   **`.gitignore`로 git 제외** → **로컬에만 보관**. git에는 `eval_report.json`만 커밋된다.
-- **회수 방식 (`save_checkpoint.sh`, 2026-06-25 확정):** `colab download`는
+- **회수 방식 (`download_checkpoint.py`, 2026-11-30 갱신):** `colab download`는
   ① 디렉터리를 못 받고 ② 큰 단일 파일은 OOM(rc=137)으로 죽는다. 그래서:
   1. `SAVE_MODEL=1`이면 `test_electra.py`가 모델을 `OUTPUT_DIR`에 저장하고
      **에포크별 `checkpoint-*` 디렉터리(각 ~700MB)를 삭제**해 최종 파일만 남긴다.
      (`save_total_limit=1`로 학습 중 누적도 방지)
-  2. `save_checkpoint.sh`가 `colab ls`로 파일 목록을 받아 **파일별로** 다운로드한다.
-     `*.safetensors`/`*.bin` 같은 대용량은 **VM에서 100MB로 분할(`split`)→ 받아서 병합**한다.
+  2. 운영 학습과 단일 백본 저장 모두 `download_checkpoint.py`를 사용한다. 최종 파일만 **64 MiB 파트로 분할**해 다운로드하고, 파트별 SHA256 검증 후 파일을 교체한다. 중간 `checkpoint-*` 디렉터리는 제외한다.
 - **세션 종료 타이밍 주의:** 저장/다운로드 완료 전에 `colab stop` 또는 네트워크 끊김이
   발생하면 VM이 회수되어 가중치가 유실된다. `save_checkpoint.sh`는 `--keep`으로 VM을
   유지하고 다운로드 완료 후에만 종료한다.
@@ -229,7 +228,7 @@ models/sentiment/
    **최우선 과제.** (`train_sentiment.py`에 kf-deberta 모드 추가 필요)
 2. **neutral 레이블 재검수** — 백본 비교에서 neutral이 공통 천장(≤0.76)으로 확인됨.
    기존 934건 neutral 샘플 일부 수동 재라벨 후 영향 측정 (백본과 독립적인 레버)
-3. **v2 dict 명시 추가** — `EXPERIMENT=v2`가 실제 v2 설정으로 실행되도록 수정
+3. **v2 재측정** — 2026-11-30 설정 오류 수정 후 현재 데이터로 성능 재확인
 4. **smoothing=0.05 재시도** — 934건에서 효과 없었지만 1,500건 이상에서 재검증
 5. **데이터 품질 분리 학습** — 프롬프트 개선 이전/이후 데이터 분리해 레이블 품질 영향 측정
 

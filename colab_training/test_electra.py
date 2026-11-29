@@ -20,7 +20,7 @@ from pathlib import Path
 
 def _install():
     # sentencepiece/protobuf: DeBERTa 계열(kf-deberta) 토크나이저 의존성
-    pkgs = ["transformers", "datasets", "scikit-learn", "supabase", "accelerate",
+    pkgs = ["transformers==4.57.6", "datasets", "scikit-learn", "supabase", "accelerate",
             "rich", "sentencepiece", "protobuf"]
     subprocess.run([sys.executable, "-m", "pip", "install", "-q"] + pkgs, check=True)
 
@@ -158,17 +158,22 @@ def fetch_data():
     url    = os.environ["SUPABASE_URL"]
     key    = os.environ["SUPABASE_KEY"]
     schema = os.environ.get("SUPABASE_SCHEMA", "newsdash")
-    with console.status("[cyan]Supabase 로드 중..."):
-        client = create_client(url, key, options=ClientOptions(schema=schema))
-        res = (
+    client = create_client(url, key, options=ClientOptions(schema=schema))
+    rows = []
+    while True:
+        page = (
             client.table("article_summaries")
             .select("title, summary, sentiment")
             .not_.is_("sentiment", "null")
             .not_.is_("title", "null")
+            .order("id")
+            .range(len(rows), len(rows) + 499)
             .execute()
-        )
-    rows = res.data or []
-    console.print(f"[green]✓[/] {len(rows)}건 로드")
+        ).data or []
+        if not page:
+            break
+        rows.extend(page)
+    print(f"[Data] Supabase: {len(rows)}건 로드")
     return rows
 
 
@@ -182,6 +187,8 @@ def prepare(rows):
         texts.append(text)
         labels.append(LABEL_MAP[r["sentiment"]])
     dist = Counter(labels)
+    if any(dist[i] < 2 for i in range(3)):
+        raise ValueError("층화 분할을 위해 positive/neutral/negative가 각각 최소 2건 필요합니다.")
     table = Table(show_header=False, box=None, padding=(0,2))
     table.add_row("positive", f"[green]{dist[0]}건[/]")
     table.add_row("neutral",  f"[yellow]{dist[1]}건[/]")
@@ -194,12 +201,6 @@ def prepare(rows):
 # ── 학습 ──────────────────────────────────────────────────────────────────────
 def train(texts, labels):
     console.rule(f"[bold cyan]{MODEL_ID}[/]")
-
-    class_weights = compute_class_weights(labels)
-    console.print(
-        f"[dim]가중치: pos={class_weights[0]:.2f}  "
-        f"neu={class_weights[1]:.2f}  neg={class_weights[2]:.2f}[/]"
-    )
 
     with console.status(f"[cyan]{MODEL_ID} 로딩..."):
         tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
@@ -217,6 +218,12 @@ def train(texts, labels):
     train_t, val_t, train_l, val_l = train_test_split(
         texts, labels, test_size=0.15, random_state=42, stratify=labels
     )
+    class_weights = compute_class_weights(train_l)
+    console.print(
+        f"[dim]가중치: pos={class_weights[0]:.2f}  "
+        f"neu={class_weights[1]:.2f}  neg={class_weights[2]:.2f}[/]"
+    )
+
     console.print(f"[dim]train={len(train_t)}  val={len(val_t)}[/]")
 
     def encode(t_list, l_list):

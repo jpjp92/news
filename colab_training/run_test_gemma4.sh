@@ -4,6 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/common.sh"
 TEST_SCRIPT="$SCRIPT_DIR/test_gemma4.py"
 OUT_DIR="$PROJECT_ROOT/models/sentiment/gemma4_test"
 LOGS_DIR="$PROJECT_ROOT/logs"
@@ -15,13 +16,7 @@ LOG_FILE="$LOGS_DIR/test_gemma4_$(date +%Y%m%d).log"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG_FILE"; }
 
 # 환경변수 로드
-for env_file in "$PROJECT_ROOT/.env" "$PROJECT_ROOT/.env.local"; do
-    [ -f "$env_file" ] && { set -a; source "$env_file"; set +a; }
-done
-
-if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_KEY:-}" ]; then
-    log "[오류] SUPABASE_URL 또는 SUPABASE_KEY 미설정"; exit 1
-fi
+load_training_env
 
 log "=============================="
 log "Gemma 4 4B-it 제로샷 테스트"
@@ -30,13 +25,12 @@ log "=============================="
 
 # env vars + 스크립트 인라인 합쳐서 colab run --keep 실행
 TMP_SCRIPT="/tmp/test_gemma4_$$.py"
-cat > "$TMP_SCRIPT" << PYEOF
-import os
-os.environ['SUPABASE_URL']    = '${SUPABASE_URL}'
-os.environ['SUPABASE_KEY']    = '${SUPABASE_KEY}'
-os.environ['SUPABASE_SCHEMA'] = '${SUPABASE_SCHEMA:-newsdash}'
-PYEOF
-cat "$TEST_SCRIPT" >> "$TMP_SCRIPT"
+build_remote_script "$TEST_SCRIPT" "$TMP_SCRIPT"
+cleanup() {
+    rm -f "$TMP_SCRIPT"
+    colab stop -s "$SESSION_NAME" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 log "Colab T4 프로비저닝 + 테스트 실행..."
 colab run --gpu T4 --keep -s "$SESSION_NAME" "$TMP_SCRIPT"
@@ -54,7 +48,7 @@ if [ -f "$OUT_DIR/eval_report.json" ]; then
     log "=============================="
     log "테스트 결과"
     log "=============================="
-    uv run --project "$HOME/devs/github" - << PYEOF
+    python3 - << PYEOF
 import json
 with open('$OUT_DIR/eval_report.json') as f:
     r = json.load(f)

@@ -69,8 +69,10 @@ docs/
 
 ## 실행 방법
 
+Node.js 22를 사용합니다. nvm 사용 시 `.nvmrc` 기준으로 `nvm use`를 실행하세요.
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -199,10 +201,23 @@ npm run db:migrate:apply     # 실제 적용
 
 ## 감성 분류 모델 학습 (선택)
 
+최초 로컬 설정:
+
+1. `uv tool install google-colab-cli`로 공식 CLI를 설치합니다.
+2. `.env`에 `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SCHEMA=newsdash`를 설정합니다. `.env.local`이 있으면 해당 값이 우선합니다.
+3. `bash colab_training/setup_colab.sh db`로 학습 테이블과 컬럼의 읽기 권한을 확인합니다. 데이터를 변경하지 않습니다.
+4. `bash colab_training/setup_colab.sh login`을 실행하고 표시되는 Google 로그인 URL을 브라우저에서 연 뒤, 인증 코드를 실행한 터미널에 입력합니다.
+5. `bash colab_training/colab.sh sessions`로 인증을 확인합니다. 이 명령은 학습 VM을 생성하지 않습니다.
+
+OS 키링이 없는 환경에서도 인증을 재사용하도록 ADC 파일을 `.cache/colab/credentials.json`에 소유자 전용 권한으로 저장합니다. 이 경로와 `.env`는 Git에서 제외됩니다. 학습 래퍼는 해당 파일이 있으면 ADC 인증을 자동 사용하고, 없으면 기존 CLI 인증을 사용합니다. 프로젝트에서 CLI를 직접 실행할 때는 `bash colab_training/colab.sh <명령>`을 사용합니다.
+
 Gemini API 의존을 줄이고 배치 감성 분석의 속도·비용을 개선하기 위해, Supabase에 누적된 `article_summaries` 데이터로 로컬 한국어 감성 분류 모델을 파인튜닝합니다. 학습은 Colab T4에서 실행되며, 가중치는 git에서 제외되어 로컬에만 보관됩니다(실험 결과 `eval_report.json`만 커밋).
 
 - 현재 채택 모델: `klue/roberta-large` (positive/neutral/negative 3분류, 입력 `title + summary`)
-- 학습 실행: `colab_training/run_training.sh` (월간 파인튜닝), `colab_training/save_checkpoint.sh` (단일 백본 체크포인트 보관)
+- 학습 실행: `bash colab_training/run_training.sh klue v2` (기본), `bash colab_training/save_checkpoint.sh roberta` (단일 백본 체크포인트 보관)
+- T4 할당 실패 시 오류를 반환합니다. 가중치 회수에 실패하면 원본 보존을 위해 세션을 유지하므로, 복구 후 `bash colab_training/colab.sh stop -s <세션명>`으로 종료하세요.
+- DB는 페이지 단위로 전체 조회합니다. KLUE/백본 비교의 Transformers는 `4.57.6`으로 고정하며, Gemma 4 실험은 별도 최신 버전을 사용합니다.
+- 설정 검증: `python3 -m unittest discover -s colab_training/tests -v` (GPU·DB 불필요)
 - 백본 비교 실험: `colab_training/test_electra.py` (ELECTRA / FinBert / koelectra / kf-deberta / roberta-large)
 - 상세 현황·실험 비교·경로 규칙은 [docs/TRAINING.md](docs/TRAINING.md) 참고
 
@@ -216,7 +231,7 @@ Vercel의 Next.js 프레임워크로 배포합니다. `vercel.json`은 다음처
 }
 ```
 
-Docker로 실행할 경우 `Dockerfile`은 `npm install`, `npm run build`, `npm start` 순서로 앱을 실행합니다.
+Docker는 Node.js 22와 lock 파일 기준 `npm ci`, `npm run build`, `npm start`를 사용합니다. 로컬 인증·환경변수 파일과 모델 가중치는 빌드 컨텍스트에서 제외합니다.
 
 ## 문서
 

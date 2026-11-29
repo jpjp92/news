@@ -22,7 +22,7 @@ from pathlib import Path
 
 # ── 의존성 설치 (Colab VM 신규 환경용) ───────────────────────────────────────
 def _install():
-    pkgs = ["transformers", "datasets", "scikit-learn", "supabase", "accelerate", "rich"]
+    pkgs = ["transformers==4.57.6", "datasets", "scikit-learn", "supabase", "accelerate", "rich"]
     subprocess.run([sys.executable, "-m", "pip", "install", "-q"] + pkgs, check=True)
     try:
         import torch
@@ -145,17 +145,22 @@ def fetch_data() -> list[dict]:
     key    = os.environ["SUPABASE_KEY"]
     schema = os.environ.get("SUPABASE_SCHEMA", "newsdash")
 
-    with console.status("[cyan]Supabase 데이터 로드 중..."):
-        client = create_client(url, key, options=ClientOptions(schema=schema))
-        res = (
+    client = create_client(url, key, options=ClientOptions(schema=schema))
+    rows = []
+    while True:
+        page = (
             client.table("article_summaries")
-            .select("title, summary, sentiment, sentiment_score, category")
+            .select("title, summary, sentiment")
             .not_.is_("sentiment", "null")
             .not_.is_("title", "null")
+            .order("id")
+            .range(len(rows), len(rows) + 499)
             .execute()
-        )
-    rows = res.data or []
-    console.print(f"[green]✓[/] Supabase: [bold]{len(rows)}건[/] 로드")
+        ).data or []
+        if not page:
+            break
+        rows.extend(page)
+    print(f"[Data] Supabase: {len(rows)}건 로드")
     return rows
 
 
@@ -170,6 +175,8 @@ def prepare(rows: list[dict]) -> tuple[list[str], list[int]]:
         labels.append(LABEL_MAP[r["sentiment"]])
 
     dist = Counter(labels)
+    if any(dist[i] < 2 for i in range(3)):
+        raise ValueError("층화 분할을 위해 positive/neutral/negative가 각각 최소 2건 필요합니다.")
     table = Table(show_header=False, box=None, padding=(0, 2))
     table.add_row("positive", f"[green]{dist[0]}건[/]")
     table.add_row("neutral",  f"[yellow]{dist[1]}건[/]")
@@ -197,12 +204,15 @@ def compute_class_weights(labels: list[int]) -> torch.Tensor:
 
 # ── 가중 손실 + 레이블 스무딩 Trainer ───────────────────────────────────────
 # 실험 모드별 설정 (EXPERIMENT env로 선택)
-_EXPERIMENT = os.environ.get("EXPERIMENT", "v4b")
+_EXPERIMENT = os.environ.get("EXPERIMENT", "v2")
 EXPERIMENTS = {
+    "v2":   {"smoothing": 0.0, "scheduler": "cosine", "cycles": 1},
     "v4b":  {"smoothing": 0.0,  "scheduler": "cosine_with_restarts", "cycles": 2},   # B: restarts만
     "v4ab": {"smoothing": 0.05, "scheduler": "cosine_with_restarts", "cycles": 2},   # A+B: 스무딩0.05 + restarts
 }
-_CFG            = EXPERIMENTS.get(_EXPERIMENT, EXPERIMENTS["v4b"])
+if _EXPERIMENT not in EXPERIMENTS:
+    raise ValueError(f"지원하지 않는 실험: {_EXPERIMENT}")
+_CFG = EXPERIMENTS[_EXPERIMENT]
 LABEL_SMOOTHING = _CFG["smoothing"]
 LR_SCHEDULER    = _CFG["scheduler"]
 NUM_CYCLES      = _CFG["cycles"]
@@ -250,8 +260,6 @@ def run_klue(texts: list[str], labels: list[int]) -> dict:
 
     console.rule(f"[bold cyan]KLUE  {model_id}[/]")
 
-    class_weights = compute_class_weights(labels)
-
     with console.status(f"[cyan]{model_id} 로딩..."):
         tokenizer = AutoTokenizer.from_pretrained(model_id)
         model = AutoModelForSequenceClassification.from_pretrained(
@@ -265,6 +273,7 @@ def run_klue(texts: list[str], labels: list[int]) -> dict:
     train_t, val_t, train_l, val_l = train_test_split(
         texts, labels, test_size=0.15, random_state=42, stratify=labels
     )
+    class_weights = compute_class_weights(train_l)
     console.print(f"[dim]train={len(train_t)}  val={len(val_t)}[/]")
 
     def encode(t_list, l_list):
@@ -295,6 +304,7 @@ def run_klue(texts: list[str], labels: list[int]) -> dict:
         weight_decay=0.01,
         eval_strategy="epoch",
         save_strategy="epoch",
+        save_total_limit=2,
         load_best_model_at_end=True,
         metric_for_best_model="f1_macro",
         fp16=torch.cuda.is_available(),
@@ -359,6 +369,8 @@ def run_klue(texts: list[str], labels: list[int]) -> dict:
         "model":     model_id,
         "mode":      "finetuned_classifier",
         "output_dir": output,
+        "experiment": _EXPERIMENT,
+        "experiment_config": dict(_CFG),
         "val_samples": len(val_l),
         "accuracy":  round(report["accuracy"], 4),
         "f1_macro":  round(report["macro avg"]["f1-score"], 4),
@@ -455,6 +467,9 @@ def run_gemma_zeroshot(texts: list[str], labels: list[int]) -> dict:
 # ── 메인 ──────────────────────────────────────────────────────────────────────
 def main():
     mode = os.environ.get("TRAIN_MODE") or (sys.argv[1] if len(sys.argv) > 1 else "klue")
+
+    if mode not in ("klue", "gemma", "both"):
+        raise ValueError(f"지원하지 않는 학습 모드: {mode}")
 
     gpu_info = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     console.print(Panel(
