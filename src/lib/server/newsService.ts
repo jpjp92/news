@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { createClient } from '@supabase/supabase-js';
+import { linkSummaries } from './linkSummaries';
 import { logger } from './logger';
 
 export interface NewsAnalysis {
@@ -19,6 +20,7 @@ export interface NewsAnalysis {
     reason?: string;
   }[];
   summaries: {
+    id?: number;
     title: string;
     summary: string;
     category: string;
@@ -79,10 +81,6 @@ function sanitizeText(text: string): string {
   return text.replace(/[\[\]"{}]/g, '').trim();
 }
 
-function normalizeHeadlineTitle(title: string): string {
-  return title.replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
 function normalizeArticleUrl(rawUrl: string, baseUrl = 'https://news.naver.com'): string {
   const value = String(rawUrl || '').trim();
   if (!value || value === '#') return '';
@@ -98,28 +96,34 @@ function normalizeArticleUrl(rawUrl: string, baseUrl = 'https://news.naver.com')
   }
 }
 
-function attachCollectedUrls(analysis: NewsAnalysis, headlines: CollectedHeadline[]): NewsAnalysis {
-  const urlsByTitle = new Map<string, string[]>();
-  for (const headline of headlines) {
-    const key = normalizeHeadlineTitle(headline.title);
-    if (!key || !headline.url) continue;
-    const urls = urlsByTitle.get(key) || [];
-    urls.push(headline.url);
-    urlsByTitle.set(key, urls);
-  }
+// Supabase는 요청당 최대 1,000행만 반환하므로 끝까지 나눠 조회한다.
+// 세션 id가 많아도 URL이 길어지지 않도록 id 목록도 나눈다.
+const DB_PAGE_SIZE = 1000;
+const SESSION_ID_CHUNK = 100;
 
-  return {
-    ...analysis,
-    summaries: (analysis.summaries || []).map((summary, index) => {
-      const key = normalizeHeadlineTitle(summary.title);
-      const matchedUrl = urlsByTitle.get(key)?.shift();
-      const fallbackUrl = headlines[index]?.url;
-      return {
-        ...summary,
-        url: matchedUrl || fallbackUrl || undefined,
-      };
-    }),
-  };
+async function fetchAllBySession<T>(
+  table: 'article_summaries' | 'keyword_stats',
+  columns: string,
+  sessionIds: string[],
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  if (!supabase) return { data: [], error: { message: 'DB not connected' } };
+
+  const rows: T[] = [];
+  for (let i = 0; i < sessionIds.length; i += SESSION_ID_CHUNK) {
+    const ids = sessionIds.slice(i, i + SESSION_ID_CHUNK);
+    for (let from = 0; ; from += DB_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from(table)
+        .select(columns)
+        .in('session_id', ids)
+        .order('id')
+        .range(from, from + DB_PAGE_SIZE - 1);
+      if (error) return { data: [], error };
+      rows.push(...((data || []) as T[]));
+      if ((data?.length || 0) < DB_PAGE_SIZE) break;
+    }
+  }
+  return { data: rows, error: null };
 }
 
 function extractAndFixJson(text: string): any {
@@ -211,6 +215,7 @@ function normalizeAnalysis(analysis: any): NewsAnalysis {
       }))
       .filter((k: any) => k.keyword),
     summaries: summaries.map((s: any) => ({
+      id: Number(s.id),
       title: String(s.title || '').trim(),
       summary: String(s.summary || '').trim(),
       category: String(s.category || '기타').trim(),
@@ -595,7 +600,7 @@ export async function analyzeNews(settings: NewsSettings = {}) {
 
 <headlines>
 ${topHeadlines
-  .map((h, i) => `<item index="${i + 1}" category="${h.expectedCategory || 'Unknown'}">${sanitizeText(h.title)}</item>`)
+  .map((h, i) => `<item id="${i + 1}" category="${h.expectedCategory || 'Unknown'}">${sanitizeText(h.title)}</item>`)
   .join('\n')}
 </headlines>
 
@@ -604,6 +609,7 @@ ${topHeadlines
 - 문자열 값 안에 큰따옴표(")를 사용하지 마세요. 작은따옴표(')나 일반 텍스트를 사용하세요.
 - 모든 속성명은 큰따옴표로 감싸세요.
 - 후행 쉼표(trailing comma) 금지.
+- summaries: 모든 item을 하나씩 포함하고, id에는 해당 item의 id 숫자를 그대로 적으세요.
 - summary: 80자 이내 한국어
 - overallTrend: 2~3문장 한국어
 </output_rules>
@@ -614,7 +620,7 @@ ${topHeadlines
   "trendDrivers": ["..."],
   "categories": [{ "name": "...", "count": 1, "averageSentiment": 50, "dominantIssue": "..." }],
   "keyTopics": [{ "keyword": "...", "sentiment": "positive|negative|neutral", "score": 1, "reason": "..." }],
-  "summaries": [{ "title": "...", "summary": "...", "category": "...", "sentiment": "positive|negative|neutral", "sentimentScore": 50 }]
+  "summaries": [{ "id": 1, "summary": "...", "category": "...", "sentiment": "positive|negative|neutral", "sentimentScore": 50 }]
 }
 </output_schema>`;
 
@@ -667,7 +673,16 @@ ${topHeadlines
     };
   } else {
     analysis = normalizeAnalysis(analysis);
-    analysis = attachCollectedUrls(analysis, topHeadlines);
+    const { linked, dropped } = linkSummaries((analysis as NewsAnalysis).summaries, topHeadlines);
+    if (dropped || linked.length < topHeadlines.length) {
+      logger.warn('[News] Some summaries could not be linked to source articles', {
+        model: currentModel,
+        headlines: topHeadlines.length,
+        linked: linked.length,
+        dropped,
+      });
+    }
+    analysis = { ...analysis, summaries: linked };
 
     if (!isDuplicate) {
       await saveSessionToDb(analysis, currentModel, { data: analysis, rawHeadlines: topHeadlines }, false);
@@ -717,10 +732,11 @@ export async function getKeywords(period: string) {
   const { data: sessions, error: sErr } = await sessionQuery;
   if (sErr || !sessions?.length) return { success: true, data: [] };
 
-  const { data: keywords, error: kErr } = await supabase
-    .from('keyword_stats')
-    .select('keyword, score, sentiment')
-    .in('session_id', sessions.map(s => s.id));
+  const { data: keywords, error: kErr } = await fetchAllBySession<{ keyword: string; score: number; sentiment: string | null }>(
+    'keyword_stats',
+    'keyword, score, sentiment',
+    sessions.map(s => s.id),
+  );
 
   if (kErr) return { success: false, error: kErr.message };
 
@@ -770,10 +786,12 @@ export async function getSentiment(period: string) {
   const { data: sessions } = await sessionQuery;
   if (!sessions?.length) return { success: true, data: [] };
 
-  const { data: keywords } = await supabase
-    .from('keyword_stats')
-    .select('session_id, sentiment')
-    .in('session_id', sessions.map(s => s.id));
+  const { data: keywords, error: kErr } = await fetchAllBySession<{ session_id: string; sentiment: string | null }>(
+    'keyword_stats',
+    'session_id, sentiment',
+    sessions.map(s => s.id),
+  );
+  if (kErr) return { success: false, error: kErr.message };
 
   const sessionDateMap = new Map<string, string[]>();
   for (const s of sessions) {
@@ -834,10 +852,20 @@ export async function getArticles(period: string) {
     return { success: true, data: [], total: 0, session_count: 0 };
   }
 
-  const { data: articles, error: aErr } = await supabase
-    .from('article_summaries')
-    .select('id, session_id, title, summary, category, url, sentiment, sentiment_score')
-    .in('session_id', sessions.map(s => s.id));
+  const { data: articles, error: aErr } = await fetchAllBySession<{
+    id: string;
+    session_id: string;
+    title: string;
+    summary: string | null;
+    category: string | null;
+    url: string | null;
+    sentiment: string | null;
+    sentiment_score: number | null;
+  }>(
+    'article_summaries',
+    'id, session_id, title, summary, category, url, sentiment, sentiment_score',
+    sessions.map(s => s.id),
+  );
 
   if (aErr) return { success: false, error: aErr.message };
 
@@ -890,10 +918,11 @@ async function getStatsByPeriod(period: string) {
     .not('url', 'is', null)
     .neq('url', '');
 
-  const { data: keywords } = await supabase
-    .from('keyword_stats')
-    .select('sentiment')
-    .in('session_id', sessions.map(s => s.id));
+  const { data: keywords } = await fetchAllBySession<{ sentiment: string | null }>(
+    'keyword_stats',
+    'sentiment',
+    sessions.map(s => s.id),
+  );
 
   const total = keywords?.length || 0;
   const pos = keywords?.filter(k => k.sentiment === 'positive').length || 0;
@@ -953,10 +982,7 @@ async function getCompareBucket(start: string, end: string) {
       .in('session_id', sessionIds)
       .not('url', 'is', null)
       .neq('url', ''),
-    supabase
-      .from('keyword_stats')
-      .select('keyword, score, sentiment')
-      .in('session_id', sessionIds),
+    fetchAllBySession<{ keyword: string; score: number; sentiment: string | null }>('keyword_stats', 'keyword, score, sentiment', sessionIds),
   ]);
 
   const sentimentTotal = keywords?.length || 0;
@@ -1072,10 +1098,11 @@ export async function getCategoryTotals(period: string) {
   const { data: sessions, error: sErr } = await sessionQuery;
   if (sErr || !sessions?.length) return { success: true, data: [] };
 
-  const { data: articles, error: aErr } = await supabase
-    .from('article_summaries')
-    .select('category, sentiment_score, url')
-    .in('session_id', sessions.map(s => s.id));
+  const { data: articles, error: aErr } = await fetchAllBySession<{
+    category: string | null;
+    sentiment_score: number | null;
+    url: string | null;
+  }>('article_summaries', 'category, sentiment_score, url', sessions.map(s => s.id));
 
   if (aErr) return { success: false, error: aErr.message };
 
