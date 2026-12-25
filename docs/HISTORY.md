@@ -2,6 +2,21 @@
 
 > 최근순 정렬
 
+## 2026-12-26
+
+### Next.js 및 의존성 보안 업데이트
+
+- Next.js를 `15.5.18`에서 `15.5.31`로 올려 원격 코드 실행 등 보고된 취약점 해소. `package.json`의 최소 버전도 `^15.5.31`로 변경
+- `ws`, `undici`, `sharp`, `nanoid`, `source-map-js`, `es-toolkit`을 `npm audit fix` 기준으로 갱신
+- Next.js가 고정한 취약한 `postcss 8.4.31`을 `overrides`로 `8.5.35`로 교체
+- `npm audit --omit=dev` 기준 18건(critical 1)에서 9건(critical 0)으로 감소. 남은 9건은 최신 `cheerio 1.2.0`의 하위 의존성(`domutils`, `parse5`, `css-what`)으로, 메이저 버전 강제 교체가 필요해 보류
+- Gemini 모델 설정 점검: 코드 기본값은 `gemini-3.5-flash-lite` 단일이며 변경 없음. 2026-11-29 이후 저장된 최근 세션 12건도 모두 같은 모델 사용
+
+검증:
+
+- 격리된 복사본에서 `npm ci`, 타입 검사, 프로덕션 빌드 통과. 빌드 결과를 실행해 첫 화면과 CSS 응답 200 확인
+- 브라우저 화면 확인과 실제 뉴스 분석 호출은 미수행
+
 ## 2026-11-30
 
 ### 날씨 화면 정보 구조 개선
