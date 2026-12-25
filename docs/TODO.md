@@ -1,9 +1,53 @@
 # TODO - news_dash
 
-> 기준일: 2026-05-24
+> 기준일: 2026-12-26
 > 상태: `[Planned]` 구현 예정, `[Blocked]` 전제조건 필요, `[Idea]` 검토 후보
 
 ## High Priority
+
+### [Planned] 분석 API 보호 및 중복 호출 방지
+
+`GET /api/news-analysis`도 수집, Gemini 호출, DB 저장을 실행하며 인증과 호출 제한이 없다. 이전 세션과 85% 이상 겹쳐도 저장만 건너뛰고 Gemini는 호출한다.
+
+- GET은 저장된 최신 결과 조회 전용으로 변경
+- POST에 인증 또는 최소 실행 간격 적용
+- 중복 세션이면 Gemini 호출 전에 기존 결과 반환
+
+### [Planned] 저장·분석 실패 처리
+
+- 기사, 카테고리, 키워드 저장이 실패해도 정상 세션으로 남는 문제 수정
+- JSON 파싱에 최종 실패해도 `success: true`를 반환하는 문제 수정
+
+### [Planned] 날짜 기준 한국 시간 통일
+
+감성 추이가 UTC 날짜로 묶여, 저장된 159개 세션 중 40개가 한국 날짜보다 하루 앞서 표시된다. KST 기준으로 묶도록 수정한다.
+
+### [Planned] 분석 화면 및 날씨 안정성
+
+- Analytics 차트가 세션 수를 "기사 발행량"으로 표시하는 라벨 수정
+- Analytics와 최신뉴스에서 기간을 빠르게 바꿀 때 이전 응답이 덮어쓰지 않도록 요청 취소
+- 날씨 외부 API 요청에 timeout 추가
+
+### [Planned] CI 구성
+
+GitHub Actions에서 타입 검사, 프로덕션 빌드, 학습 코드 테스트를 실행한다.
+
+### [Planned] Gemini SDK 교체
+
+현재 사용하는 `@google/generative-ai`는 지원이 중단된 SDK다. 후속 SDK인 `@google/genai`로 교체한다.
+
+구현 범위:
+
+- `src/lib/server/newsService.ts`의 클라이언트 생성과 `callGeminiWithRetry()` 호출부 변경
+- `gemini-3.5-flash-lite` 단일 모델, JSON 응답, 출력 한도(12,000토큰) 설정 유지
+- 교체 전후 같은 헤드라인으로 응답 형식과 429/503 오류 처리 비교
+
+### [Planned] 감성 모델 본 재학습
+
+학습 데이터가 본 재학습 기준인 2,000건을 넘었다(2026-12-26 기준 2,633건). 세부 기준과 실험 순서는 [TRAINING.md](TRAINING.md)를 따른다.
+
+- 현행 `v2` 설정으로 재학습해 기준 성능 재확인
+- `kf-deberta`에 같은 튜닝 파이프라인을 적용해 비교
 
 ### [Planned] 반복 키워드 랭킹 고도화
 
@@ -61,44 +105,9 @@ rankScore = appearance_count * 0.5 + avg_score * 0.4 + recencyScore * 0.1;
 - 제목, 요약, 카테고리 기준 검색
 - 검색어가 있을 때는 최신뉴스 진입 시 기본 기간을 `today`로 유지할지 `all`로 확장할지 UX 검토
 - 검색 결과 수와 적용 기간을 UI에 명확히 표시
+- 전체 기간 응답이 약 1.3MB(2,579건)이므로 서버 페이지네이션도 함께 적용
 
 ## Medium Priority
-
-### [Done] 날씨 API KMA/OpenWeather 하이브리드 전환
-
-2026-07-05 로컬 검증 결과를 바탕으로, 한국 도시는 기상청 API(KMA), 해외 도시는 OpenWeather를 사용하는 하이브리드 구조를 적용했다.
-
-구현 정책:
-
-- 한국 도시: KMA 우선
-- 해외 도시: OpenWeather 사용
-- KMA 실패: OpenWeather fallback
-- 환경변수는 `KMA_API_KEY`만 사용 (`MA_API_KEY` legacy fallback 없음)
-- KMA API Hub에서 필요한 엔드포인트를 개별 활용신청해야 함
-  - 미신청 API는 403 응답을 반환하므로 운영 환경 키의 신청 범위 확인 필요
-- 초기 KMA 호출 조합: `getUltraSrtNcst + getVilageFcst + getLandFcst`
-- 중기예보(`getMidTa`, `getMidLandFcst`)는 단기예보가 5일을 채우지 못할 때만 backfill
-- 현재 UI는 유지하고 API 응답만 기존 `WeatherData` 계약에 맞게 정규화
-- 강수량은 현재 관측값이 있으면 현재 강수량, 없으면 오늘 예보 강수량을 표시
-
-검증 결과:
-
-- `getVilageFcst`가 주요 병목이며 약 1.2초
-- 단기예보만으로 서울 기준 5~6일치 예보 확보 가능
-- 전체 KMA 풀 조합도 병렬 호출 시 약 1.2초였지만 호출 수가 많아 초기 구현에는 과함
-- KMA와 OpenWeather 공통성이 낮은 기압, 가시거리, 돌풍은 기본 지표에서 제외
-
-적용 범위:
-
-- `app/api/weather/route.ts`에 KMA provider 추가
-- 국내 도시 alias에 `nx`, `ny`, `shortRegId`, `stnId`, `openWeatherQuery` 추가
-- KMA category 코드(`T1H`, `RN1`, `TMP`, `SKY`, `PTY`, `POP`, `REH`, `WSD`, `TMN`, `TMX`, `PCP`, `SNO`)를 UI 필드로 변환
-- KMA 강수량 문자열(`강수없음`, `1.0mm 미만`, `30.0~50.0mm` 등)을 숫자로 정규화
-- `source`에 `KMA` 또는 `OpenWeather` 표시
-- 상세 지표는 습도, 풍속, 강수량, 강수확률, 구름, 체감온도 중심으로 구성
-- 날씨 탭 기본 도시는 `서울`
-- 5일 예보 날짜는 `7/5 (일)` 형식으로 요일 포함
-- 5일 예보 카드에 일별 강수확률과 일별 예상 강수량을 함께 표시
 
 ### [Planned] 날씨 도시명 정규화 Gemini fallback
 
@@ -130,6 +139,8 @@ rankScore = appearance_count * 0.5 + avg_score * 0.4 + recencyScore * 0.1;
 ### [Planned] UI 개편 후 시각 검증 정리
 
 2026-07-05 Warm Swiss 하이브리드 UI를 1차 적용했다. 기능 동작은 유지했지만, 실제 사용 데이터 기준의 시각 검증이 남아 있다.
+
+2026-11-30에 날씨와 대시보드 요약은 모의 응답으로 360/768/1024/1440px × light/dark 조합을 확인했다. 아래는 실제 데이터 기준으로 남은 범위다.
 
 확인 범위:
 
@@ -165,11 +176,12 @@ ALTER TABLE keyword_stats ADD COLUMN reason text;
 
 ### [Planned] AI 응답 실패 복구 개선
 
-현재 JSON 파싱 실패 시 에러 세션으로 저장하고 UI에서는 빈 분석에 가까운 메시지를 보여준다. 운영 관점에서는 실패 원인 추적과 자동 복구가 필요하다.
+현재 JSON 파싱 실패 시 에러 세션으로 저장하고 UI에서는 빈 분석에 가까운 메시지를 보여준다. 운영 관점에서는 실패 원인 추적과 자동 복구가 필요하다. 기본 설정인 단일 모델에서는 JSON 파싱 실패와 429/503 오류 모두 재시도하지 않는다.
 
 구현 범위:
 
 - 파싱 실패 시 1회 재요청
+- 429/503 발생 시 같은 모델로 잠시 대기 후 재시도
 - 재요청 프롬프트는 더 짧은 JSON 스키마 사용
 - 실패 응답 원문은 길이 제한 후 저장
 - Settings 화면에 최근 AI 실패 로그 요약 표시
@@ -220,7 +232,16 @@ OPENWEATHER_API_KEY=...
 KMA_API_KEY=...
 ```
 
-누락 시 Gemini 분석, history API 또는 날씨 탭이 정상 동작하지 않는다. 한국 도시 KMA 조회는 `KMA_API_KEY`가 필요하며, 해외 도시 및 fallback은 `OPENWEATHER_API_KEY`가 필요하다.
+`GEMINI_MODELS`는 선택값이다. 설정되어 있다면 지원이 종료된 2.5 모델이 남아 있지 않은지 확인한다. 나머지 값이 누락되면 Gemini 분석, history API 또는 날씨 탭이 정상 동작하지 않는다. 한국 도시 KMA 조회는 `KMA_API_KEY`가 필요하며, 해외 도시 및 fallback은 `OPENWEATHER_API_KEY`가 필요하다.
+
+### [Blocked] cheerio 하위 의존성 취약점 해소
+
+2026-12-26 보안 업데이트 후 `npm audit --omit=dev`에 9건(high 8, moderate 1)이 남아 있다. 모두 `cheerio 1.2.0`이 사용하는 `domutils`, `parse5`, `css-what` 관련이다.
+
+전제조건:
+
+- 취약점이 수정된 하위 버전을 사용하는 `cheerio` 새 버전 출시
+- 업데이트 후 네이버 6개 섹션의 헤드라인 수집 확인
 
 ### [Idea] 자동 스케줄 크롤링
 
