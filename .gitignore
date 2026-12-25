@@ -59,3 +59,8 @@ scripts/
 db/migrations/000_cleanup_public_news_tables_if_empty.sql
 db/migrations/001_create_target_schema.sql
 ref/
+
+# ── 로컬 에이전트 도구 (Playwright CLI 출력에는 인증 정보가 포함될 수 있음) ─────
+.playwright-cli/
+.playwright/
+skills-lock.json
